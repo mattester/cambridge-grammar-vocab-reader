@@ -1,0 +1,1 @@
+(window.__ZH_PAGES=window.__ZH_PAGES||{})[235]={"lr regular verb list":"lr 常规动词列表","was were":"是 是","lay lied":"谎言","la in lied":"拉在谎言中","been able":"能够","gone been":"过去了","learnt learned learnt learned":"学到了 学到了 学到了"};

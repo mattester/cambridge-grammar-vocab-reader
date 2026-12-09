@@ -160,6 +160,18 @@
   #readTip b{color:#8ff0b8;font-weight:700;}
   body.read-debug .sent{background:rgba(0,140,255,.10);outline:1px solid rgba(0,120,255,.55);}
 
+  /* ---------- 连读字幕条（原文 + 中文翻译） ---------- */
+  .tzh{margin-top:5px;font-size:12.5px;line-height:1.55;color:#a9edc4;font-weight:600;}
+  #zhBar{position:fixed;left:50%;bottom:24px;transform:translate(-50%,14px);z-index:96;
+    width:min(880px,92vw);max-height:46vh;overflow:auto;box-sizing:border-box;
+    background:rgba(12,26,20,.95);color:#eafff2;padding:12px 18px;border-radius:14px;
+    border:1px solid rgba(143,240,184,.25);box-shadow:0 12px 36px rgba(0,0,0,.4);
+    opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;text-align:center;}
+  #zhBar.show{opacity:1;transform:translate(-50%,0);}
+  #zhBar .ze{font-size:13px;line-height:1.55;color:#9fc4b0;letter-spacing:.2px;}
+  #zhBar .zz{font-size:19px;line-height:1.6;margin-top:6px;font-weight:700;color:#fff;}
+  #zhBar .zz.miss{color:#7f8f88;font-weight:400;font-size:15px;}
+
   /* ---------- 音色面板 ---------- */
   #btnVoice.on{background:linear-gradient(180deg,#5b8def,#3f6fd8);border-color:#5b8def;color:#fff;}
   #voiceOverlay .box{max-width:860px;}
@@ -718,6 +730,54 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
   let on = false, curPage = 0, sents = [], tokens = [], drag = null, selEl = null, suppress = false;
   const sentCache = {};
 
+  /* ---------- 中文翻译（离线预生成 data/zh/pNNN.js） ---------- */
+  let zhMap = {};
+  const zhStore = window.__ZH_PAGES || (window.__ZH_PAGES = {});
+  function loadZh(p){
+    if(zhStore[p]) return Promise.resolve(zhStore[p]);
+    return new Promise(res=>{
+      const s = document.createElement('script');
+      s.src = 'data/zh/p' + String(p).padStart(3,'0') + '.js';
+      s.onload = ()=> res(zhStore[p] || {});
+      s.onerror = ()=> res({});
+      document.head.appendChild(s);
+    });
+  }
+  function zhOf(text){ return (zhMap && zhMap[text]) || ''; }
+  /* 没有整句翻译时，用词表逐词直译兜底 */
+  function gloss(text){
+    const lang = window.__DICT_LANG || {};
+    const out = [];
+    String(text).split(/\s+/).forEach(w=>{
+      const k = w.toLowerCase().replace(/^[^a-z']+|[^a-z']+$/g, '');
+      const zh = k && lang[k];
+      if(zh){
+        const core = zh.replace(/^[a-z]+\.\s*/i, '').split(/[；;，,]/)[0].trim();
+        out.push(core || zh);
+      } else if(/[A-Za-z]/.test(w)) out.push(w);
+    });
+    return out.join(' ');
+  }
+
+  /* ---------- 字幕条 ---------- */
+  function escB(s){ return String(s).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])).replace(/\n/g,'<br>'); }
+  const zhBar = document.createElement('div');
+  zhBar.id = 'zhBar';
+  document.body.appendChild(zhBar);
+  let zhTimer = 0;
+  function showZh(en, zh){
+    const z = escB(zh || '');
+    zhBar.innerHTML = '<div class="ze">' + escB(en || '') + '</div>' +
+      (z ? '<div class="zz">' + z + '</div>' : '<div class="zz miss">（暂无翻译）</div>');
+    zhBar.classList.add('show');
+    clearTimeout(zhTimer);
+  }
+  function hideZh(delay){
+    clearTimeout(zhTimer);
+    zhTimer = setTimeout(()=> zhBar.classList.remove('show'), Math.max(0, delay || 0));
+  }
+
+
   /* ---------- 语音 ---------- */
   let voices = [];
   function loadVoices(){ try{ voices = window.speechSynthesis ? speechSynthesis.getVoices()||[] : []; }catch(e){ voices = []; } }
@@ -737,7 +797,7 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
   }
   function nextChunk(){
     const t = queue.shift();
-    if(t === undefined){ markPlaying(null); return; }
+    if(t === undefined){ markPlaying(null); hideZh(900); return; }
     const u = new SpeechSynthesisUtterance(t);
     u.lang='en-US'; u.rate=0.9; u.pitch=1;
     const v = pickVoice(); if(v) u.voice = v;
@@ -755,13 +815,15 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
     if(buf.trim()) out.push(buf.trim());
     return out;
   }
-  function speakAll(text, el){
-    if(window.__TTS && text){
+  function speakAll(text, el, zh, enDisp){
+    if(!text) return;
+    showZh(enDisp || text, zh || '');
+    if(window.__TTS){
       markPlaying(el);
-      window.__TTS.speak(text, ()=> markPlaying(null));
+      window.__TTS.speak(text, ()=>{ markPlaying(null); hideZh(900); });
       return;
     }
-    if(!window.speechSynthesis || !text) return;
+    if(!window.speechSynthesis) return;
     try{ speechSynthesis.cancel(); }catch(e){}
     queue.length = 0;
     for(const c of chunkify(text)) queue.push(c);
@@ -909,7 +971,10 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
       d.addEventListener('mouseenter', ()=>{
         if(window.__TTS) window.__TTS.warm(s.text);
         d.classList.add('hot');
-        tip.innerHTML = '<b>连读</b> ' + esc(s.text) + '<div style="margin-top:4px;opacity:.6;font-size:11.5px">点击 → 连读这句</div>';
+        const zhq = zhOf(s.text) || gloss(s.text);
+        tip.innerHTML = '<b>连读</b> ' + esc(s.text)
+          + (zhq ? '<div class="tzh">' + esc(zhq) + '</div>' : '')
+          + '<div style="margin-top:4px;opacity:.6;font-size:11.5px">点击 → 连读这句<div style="margin-top:4px;opacity:.75">播放时下方会显示中文</div></div>';
         const r = d.getBoundingClientRect();
         tip.style.display = 'block';
         const tw = tip.offsetWidth, th = tip.offsetHeight;
@@ -921,7 +986,7 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
       d.addEventListener('click', ev=>{
         ev.stopPropagation();
         if(suppress) return;
-        speakAll(s.text, d);
+        speakAll(s.text, d, zhOf(s.text) || gloss(s.text));
       });
       layer.appendChild(d);
     });
@@ -937,9 +1002,9 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
     const s = buildSentences(picked);
     if(!s.length) return;
     const text = s.map(x=>x.text).join(' ');
-    const flash = document.createElement('div');
-    flash.className = 'splay';
-    speakAll(text, null);
+    const enDisp = s.map(x=>x.text).join('\n');
+    const zhDisp = s.map(x=> zhOf(x.text) || gloss(x.text)).join('\n');
+    speakAll(text, null, zhDisp, enDisp);
     const t = document.getElementById('toast');
     if(t){ t.textContent = '连读：' + text.slice(0, 60) + (text.length > 60 ? '…' : ''); t.classList.add('show');
            setTimeout(()=>t.classList.remove('show'), 2600); }
@@ -985,7 +1050,8 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
     if(!m) return;
     const p = parseInt(m[1]);
     if(p === curPage && sents.length) return;
-    curPage = p;
+    curPage = p; zhMap = {};
+    loadZh(p).then(m=>{ if(on && curPage === p) zhMap = m || {}; });
     loadTokens(p).then(list=>{
       if(!on || curPage !== p) return;
       tokens = list;
@@ -1011,7 +1077,7 @@ setTimeout(()=>{ if(cur===1) toast("👈 点击左侧目录或顶栏「缩略图
       if(t){ t.textContent = '连读已开启：点句子读整句，按住拖选一段连着读'; t.classList.add('show');
              setTimeout(()=>t.classList.remove('show'), 2200); }
     } else {
-      layer.innerHTML = ''; tip.style.display = 'none'; sents = []; curPage = 0;
+      layer.innerHTML = ''; tip.style.display = 'none'; sents = []; curPage = 0; zhMap = {}; hideZh(0);
       try{ speechSynthesis.cancel(); }catch(e){}
       queue.length = 0; markPlaying(null);
     }

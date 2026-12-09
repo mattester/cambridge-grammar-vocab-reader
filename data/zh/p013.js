@@ -1,0 +1,1 @@
+(window.__ZH_PAGES=window.__ZH_PAGES||{})[13]={"3 33 Rooms flats and":"3 33 间客房公寓和","houses The flat is near the shops It s not far from the town center near not far from 12 Distance 12 It's 10 minutes from the university by bus by bus 40 Transport RU 1 RU 2 Reference Units ing":"房子 公寓靠近商店 离市中心不远 离不远 12 距离 12 距离大学 10 分钟 乘公交车 乘公交车 40 交通 RU 1 RU 2 参考单位 ing"};
